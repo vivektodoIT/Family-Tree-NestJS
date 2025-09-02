@@ -1,0 +1,208 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Login + First Profile</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; padding: 16px; max-width: 720px; margin: auto; }
+    h2 { margin-top: 24px; }
+    input, select, button { padding: 8px; margin: 4px 0; width: 100%; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 16px; margin-top: 12px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .mono { white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Family Tree – Login & First Profile</h1>
+
+  <div class="card">
+    <h2>1) Register / Login</h2>
+    <div class="row">
+      <div>
+        <h3>Register</h3>
+        <input id="rEmail" placeholder="Email" />
+        <input id="rPass" type="password" placeholder="Password" />
+        <button id="btnRegister">Register</button>
+      </div>
+      <div>
+        <h3>Login</h3>
+        <input id="lEmail" placeholder="Email" />
+        <input id="lPass" type="password" placeholder="Password" />
+        <button id="btnLogin">Login</button>
+      </div>
+    </div>
+    <div id="authOut" class="mono">Not logged in</div>
+  </div>
+
+  <div id="profileCard" class="card hidden">
+    <h2>2) First Login – Basic Info</h2>
+    <div class="row">
+      <div><input id="firstName" placeholder="First name" /></div>
+      <div><input id="lastName" placeholder="Last name" /></div>
+      <div><input id="age" type="number" min="0" max="130" placeholder="Age" /></div>
+      <div>
+        <select id="gender">
+          <option value="" disabled selected>Gender</option>
+          <option>male</option>
+          <option>female</option>
+          <option>other</option>
+        </select>
+      </div>
+    </div>
+    <button id="btnSaveProfile">Save Profile</button>
+    <div id="profileOut" class="mono">Fill and save</div>
+  </div>
+
+  <div id="readyCard" class="card hidden">
+    <h2>Done</h2>
+    <p>Your profile is complete. Next page will be the Family Tree builder (we’ll wire it later).</p>
+    <div id="readyOut" class="mono"></div>
+  </div>
+
+<script>
+const API = 'http://localhost:3000';
+const authOut   = (m) => document.getElementById('authOut').textContent   = typeof m==='string'?m:JSON.stringify(m,null,2);
+const profileOut= (m) => document.getElementById('profileOut').textContent= typeof m==='string'?m:JSON.stringify(m,null,2);
+const readyOut  = (m) => document.getElementById('readyOut').textContent  = typeof m==='string'?m:JSON.stringify(m,null,2);
+
+let session = { userId: null, email: null, onboardingComplete: false };
+let profile = null; // <-- will hold userinfo { firstName, lastName, age, gender }
+
+function show(el, on=true){ document.getElementById(el).classList.toggle('hidden', !on); }
+
+function renderDone() {
+  if (!profile) { 
+    readyOut('Profile not found yet.'); 
+    return; 
+  }
+  const fullName = `${profile.firstName} ${profile.lastName}`.trim();
+  const ageStr   = (profile.age !== undefined && profile.age !== null) ? `${profile.age}` : '—';
+  const gender   = profile.gender || '—';
+
+  // Show a friendly summary instead of raw session JSON
+  readyOut(
+`Name  : ${fullName}
+Age   : ${ageStr}
+Gender: ${gender}`
+  );
+}
+
+function updateUI(){
+  if(!session.userId){
+    show('profileCard', false);
+    show('readyCard', false);
+    return;
+  }
+  if(session.onboardingComplete){
+    show('profileCard', false);
+    show('readyCard', true);
+    renderDone();
+  }else{
+    show('profileCard', true);
+    show('readyCard', false);
+  }
+}
+
+// Fetch userinfo; returns null if not found
+async function fetchProfile(userId) {
+  try {
+    const res = await fetch(`${API}/userinfo/${userId}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+
+async function checkProfileAndRender() {
+  // If a profile exists, mark onboarding complete and render it
+  try {
+    const existsRes = await fetch(`${API}/userinfo/${session.userId}/exists`);
+    const exists = await existsRes.json();
+    if (exists && exists.exists) {
+      profile = await fetchProfile(session.userId);
+
+      // mark server flag just to keep states consistent
+      const res2 = await fetch(`${API}/auth/onboarding-complete`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ userId: session.userId })
+      });
+      const u = await res2.json();
+      session.onboardingComplete = u.onboardingComplete;
+    } else {
+      profile = null;
+    }
+  } catch {
+    profile = null;
+  }
+  updateUI();
+}
+
+// REGISTER
+document.getElementById('btnRegister').onclick = async () => {
+  const email = document.getElementById('rEmail').value.trim();
+  const password = document.getElementById('rPass').value;
+  const res = await fetch(`${API}/auth/register`, {
+    method: 'POST', headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ email, password })
+  });
+  const data = await res.json();
+  if(!res.ok){ authOut(data); return; }
+  session = data;
+  authOut(session);
+
+  // New user -> no profile yet
+  profile = null;
+  updateUI(); // show profile form
+};
+
+// LOGIN
+document.getElementById('btnLogin').onclick = async () => {
+  const email = document.getElementById('lEmail').value.trim();
+  const password = document.getElementById('lPass').value;
+  const res = await fetch(`${API}/auth/login`, {
+    method: 'POST', headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ email, password })
+  });
+  const data = await res.json();
+  if(!res.ok){ authOut(data); return; }
+  session = data;
+  authOut(session);
+
+  // If user already completed onboarding, fetch and render profile
+  await checkProfileAndRender();
+};
+
+// SAVE PROFILE (first login)
+document.getElementById('btnSaveProfile').onclick = async () => {
+  const firstName = document.getElementById('firstName').value.trim();
+  const lastName  = document.getElementById('lastName').value.trim();
+  const ageStr    = document.getElementById('age').value.trim();
+  const gender    = document.getElementById('gender').value;
+
+  if(!firstName || !lastName || !gender){ profileOut('All fields except age are required'); return; }
+  const age = ageStr ? Number(ageStr) : undefined;
+
+  const res = await fetch(`${API}/userinfo`, {
+    method: 'POST', headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ userId: session.userId, firstName, lastName, age, gender })
+  });
+  const data = await res.json();
+  if(!res.ok){ profileOut(data); return; }
+  profileOut('Saved.');
+
+  // Update server onboarding flag
+  const res2 = await fetch(`${API}/auth/onboarding-complete`, {
+    method: 'POST', headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ userId: session.userId })
+  });
+  const u = await res2.json();
+  session.onboardingComplete = u.onboardingComplete;
+
+  // Fetch profile we just created and render Done card
+  profile = await fetchProfile(session.userId);
+  updateUI();
+};
+</script>
+
+</body>
+</html>
