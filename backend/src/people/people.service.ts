@@ -1,67 +1,54 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+// src/people/people.service.ts
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Person, PersonDocument } from './schemas/person.schema';
+import { UserInfo, UserInfoDocument } from '../userinfo/schemas/userinfo.schema';
 
 @Injectable()
 export class PeopleService {
-  constructor(@InjectModel(Person.name) private personModel: Model<PersonDocument>) {}
+  constructor(
+    @InjectModel(Person.name) private readonly PersonModel: Model<PersonDocument>,
+    @InjectModel(UserInfo.name) private readonly UserInfoModel: Model<UserInfoDocument>,
+  ) {}
 
-  // minimal create
-  async create(data: { firstName: string; lastName: string }) {
-    return this.personModel.create({ firstName: data.firstName, lastName: data.lastName });
+  /**
+   * Ensure the logged-in user has exactly one root Person.
+   * If missing, seed it from UserInfo (first-time profile) or sensible defaults.
+   */
+  async ensureRootForUser(userId: string) {
+    if (!userId) throw new BadRequestException('userId required');
+
+    // 1) Do we already have a root?
+    let root = await this.PersonModel.findOne({
+      familyId: 'default',
+      claimedBy: userId,
+    });
+
+    if (root) return root;
+
+    // 2) Seed new root from UserInfo if available
+    const ui = await this.UserInfoModel.findOne({ userId }).lean();
+
+    const seed: Partial<Person> = {
+      familyId: 'default',
+      claimedBy: userId,
+      firstName: ui?.firstName || 'You',
+      lastName: ui?.lastName ?? undefined,
+      age: ui?.age ?? undefined,
+      gender: ui?.gender ?? undefined,
+    };
+
+    try {
+      root = await this.PersonModel.create(seed);
+    } catch (err) {
+      // If two requests race, read the one that just got created
+      root = await this.PersonModel.findOne({
+        familyId: 'default',
+        claimedBy: userId,
+      });
+    }
+
+    return root!;
   }
-
-  // minimal read
-  async findOne(id: string) {
-    const p = await this.personModel.findById(id).lean();
-    if (!p) throw new NotFoundException('Person not found');
-    return p;
-  }
-
-  // simple text search (first or last name contains q)
-async searchByName(q: string) {
-  const regex = new RegExp(q, 'i'); // case-insensitive
-  return this.personModel.find({
-    $or: [{ firstName: regex }, { lastName: regex }],
-  }).limit(20).lean();
-}
-
-// add a parent to a child (no validations yet)
-async addParent(childId: string, parentId: string) {
-  const [child, parent] = await Promise.all([
-    this.personModel.findById(childId),
-    this.personModel.findById(parentId),
-  ]);
-  if (!child) throw new Error('Child not found');
-  if (!parent) throw new Error('Parent not found');
-
-  const set = new Set(child.parents.map(id => id.toString()));
-  set.add(parent._id.toString());
-  child.parents = Array.from(set) as any;
-  await child.save();
-  return child.toObject();
-}
-
-// link spouses (mutual)
-async addSpouse(aId: string, bId: string) {
-  if (aId === bId) throw new Error('Self-spouse not allowed');
-
-  const [a, b] = await Promise.all([
-    this.personModel.findById(aId),
-    this.personModel.findById(bId),
-  ]);
-  if (!a || !b) throw new Error('Invalid IDs');
-
-  const sA = new Set(a.spouses.map(id => id.toString()));
-  const sB = new Set(b.spouses.map(id => id.toString()));
-  sA.add(b._id.toString());
-  sB.add(a._id.toString());
-  a.spouses = Array.from(sA) as any;
-  b.spouses = Array.from(sB) as any;
-  await Promise.all([a.save(), b.save()]);
-  return { a: a.toObject(), b: b.toObject() };
-}
-
-
 }

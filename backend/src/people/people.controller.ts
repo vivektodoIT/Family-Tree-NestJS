@@ -1,36 +1,30 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+// src/people/people.controller.ts
+import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
 import { PeopleService } from './people.service';
 
 @Controller('people')
 export class PeopleController {
   constructor(private readonly people: PeopleService) {}
 
-  @Post()
-  create(@Body() body: { firstName: string; lastName: string }) {
-    return this.people.create(body);
-  }
+  /**
+   * GET /people/bootstrap?userId=...
+   * - Returns (or creates) the root Person for this logged-in user.
+   * - Frontend stores root._id and uses it for tree calls.
+   */
+  @Get('bootstrap')
+  async bootstrap(@Query('userId') userId: string) {
+    if (!userId) throw new BadRequestException('userId required');
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.people.findOne(id);
-  }
+    const root = await this.people.ensureRootForUser(userId);
 
-  // /people?q=John
-  @Get()
-  search(@Query('q') q?: string) {
-    if (!q) return [];
-    return this.people.searchByName(q);
-  }
-
-  // POST /people/:id/parents  { "targetId": "<parentId>" }
-  @Post(':id/parents')
-  addParent(@Param('id') childId: string, @Body() body: { targetId: string }) {
-    return this.people.addParent(childId, body.targetId);
-  }
-
-  // POST /people/:id/spouses  { "targetId": "<spouseId>" }
-  @Post(':id/spouses')
-  addSpouse(@Param('id') aId: string, @Body() body: { targetId: string }) {
-    return this.people.addSpouse(aId, body.targetId);
+    return {
+      root: {
+        _id: String(root._id),
+        firstName: root.firstName,
+        lastName: root.lastName ?? null,
+        age: root.age ?? null,
+        gender: root.gender ?? null,
+      },
+    };
   }
 }

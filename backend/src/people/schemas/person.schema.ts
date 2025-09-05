@@ -1,17 +1,31 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument } from 'mongoose';
 
 export type PersonDocument = HydratedDocument<Person>;
 
-@Schema({ timestamps: true, collection: 'people' })
+@Schema({ collection: 'people', timestamps: true })
 export class Person {
-  @Prop({ required: true, trim: true }) firstName: string;
-  @Prop({ required: true, trim: true }) lastName: string;
+  // keep the family grouping (single tree for now)
+  @Prop({ required: true, default: 'default' })
+  familyId: string;
 
-  @Prop({ type: [{ type: Types.ObjectId, ref: 'Person' }], default: [] })
-  parents: Types.ObjectId[];
+  @Prop({ required: true })
+  firstName: string;
 
-  @Prop({ type: [{ type: Types.ObjectId, ref: 'Person' }], default: [] })
-  spouses: Types.ObjectId[];
+  @Prop()
+  lastName?: string;
+
+  @Prop({ type: Number, min: 0 })
+  age?: number;
+
+  @Prop({ enum: ['male', 'female', 'other'], type: String })
+  gender?: 'male' | 'female' | 'other';
+
+  // the app user who “owns/claimed” this person (your root)
+  @Prop()
+  claimedBy?: string;
 }
+
 export const PersonSchema = SchemaFactory.createForClass(Person);
+
+PersonSchema.index({ familyId: 1, claimedBy: 1 }, { unique: true, partialFilterExpression: { claimedBy: { $exists: true } } });
