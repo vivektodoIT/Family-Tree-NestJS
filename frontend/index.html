@@ -56,20 +56,32 @@
 
   <div id="readyCard" class="card hidden">
     <h2>Done</h2>
-    <p>Your profile is complete. Next page will be the Family Tree builder (we’ll wire it later).</p>
+    <p>Your profile is complete. Redirecting to your Family Tree…</p>
+    <p><small>If it doesn’t redirect, <a id="goTreeLink" href="#">click here</a>.</small></p>
     <div id="readyOut" class="mono"></div>
   </div>
 
 <script>
 const API = 'http://localhost:3000';
-const authOut   = (m) => document.getElementById('authOut').textContent   = typeof m==='string'?m:JSON.stringify(m,null,2);
-const profileOut= (m) => document.getElementById('profileOut').textContent= typeof m==='string'?m:JSON.stringify(m,null,2);
-const readyOut  = (m) => document.getElementById('readyOut').textContent  = typeof m==='string'?m:JSON.stringify(m,null,2);
+
+// helpers to write debug text to the three boxes
+const authOut    = (m) => document.getElementById('authOut').textContent    = typeof m==='string'?m:JSON.stringify(m,null,2);
+const profileOut = (m) => document.getElementById('profileOut').textContent = typeof m==='string'?m:JSON.stringify(m,null,2);
+const readyOut   = (m) => document.getElementById('readyOut').textContent   = typeof m==='string'?m:JSON.stringify(m,null,2);
 
 let session = { userId: null, email: null, onboardingComplete: false };
-let profile = null; // <-- will hold userinfo { firstName, lastName, age, gender }
+let profile = null; // userinfo { firstName, lastName, age, gender }
 
-function show(el, on=true){ document.getElementById(el).classList.toggle('hidden', !on); }
+function show(id, on=true){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+// ===== NEW: central redirect function =====
+function goToTree(userId) {
+  if (!userId) return;
+  // remember who is logged in (tree.html uses this as a fallback)
+  localStorage.setItem('userId', userId);
+  // hard redirect with query param used by tree.html to bootstrap the root person
+  window.location.href = `tree.html?userId=${encodeURIComponent(userId)}`;
+}
 
 function renderDone() {
   if (!profile) { 
@@ -77,15 +89,18 @@ function renderDone() {
     return; 
   }
   const fullName = `${profile.firstName} ${profile.lastName}`.trim();
-  const ageStr   = (profile.age !== undefined && profile.age !== null) ? `${profile.age}` : '—';
+  const ageStr   = (profile.age ?? '') === '' ? '—' : String(profile.age ?? '—');
   const gender   = profile.gender || '—';
 
-  // Show a friendly summary instead of raw session JSON
   readyOut(
 `Name  : ${fullName}
 Age   : ${ageStr}
 Gender: ${gender}`
   );
+
+  // also set the manual link, just in case
+  const link = document.getElementById('goTreeLink');
+  link.href = `tree.html?userId=${encodeURIComponent(session.userId)}`;
 }
 
 function updateUI(){
@@ -95,16 +110,19 @@ function updateUI(){
     return;
   }
   if(session.onboardingComplete){
+    // Profile is complete -> show Done for a moment and redirect
     show('profileCard', false);
     show('readyCard', true);
     renderDone();
+    setTimeout(() => goToTree(session.userId), 800); // auto redirect
   }else{
+    // First-time user -> show profile form
     show('profileCard', true);
     show('readyCard', false);
   }
 }
 
-// Fetch userinfo; returns null if not found
+// ---- API helpers ----
 async function fetchProfile(userId) {
   try {
     const res = await fetch(`${API}/userinfo/${userId}`);
@@ -114,14 +132,13 @@ async function fetchProfile(userId) {
 }
 
 async function checkProfileAndRender() {
-  // If a profile exists, mark onboarding complete and render it
   try {
     const existsRes = await fetch(`${API}/userinfo/${session.userId}/exists`);
     const exists = await existsRes.json();
     if (exists && exists.exists) {
       profile = await fetchProfile(session.userId);
 
-      // mark server flag just to keep states consistent
+      // mark onboarding complete on server to keep state consistent
       const res2 = await fetch(`${API}/auth/onboarding-complete`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ userId: session.userId })
@@ -137,42 +154,60 @@ async function checkProfileAndRender() {
   updateUI();
 }
 
-// REGISTER
+// ===== REGISTER =====
 document.getElementById('btnRegister').onclick = async () => {
   const email = document.getElementById('rEmail').value.trim();
   const password = document.getElementById('rPass').value;
+
   const res = await fetch(`${API}/auth/register`, {
     method: 'POST', headers: { 'Content-Type':'application/json' },
     body: JSON.stringify({ email, password })
   });
   const data = await res.json();
   if(!res.ok){ authOut(data); return; }
+
   session = data;
   authOut(session);
+
+  // NEW: persist identity so tree.html can use it
+  localStorage.setItem('userId', session.userId);
+  localStorage.setItem('email', session.email || '');
 
   // New user -> no profile yet
   profile = null;
   updateUI(); // show profile form
 };
 
-// LOGIN
+// ===== LOGIN =====
 document.getElementById('btnLogin').onclick = async () => {
   const email = document.getElementById('lEmail').value.trim();
   const password = document.getElementById('lPass').value;
+
   const res = await fetch(`${API}/auth/login`, {
     method: 'POST', headers: { 'Content-Type':'application/json' },
     body: JSON.stringify({ email, password })
   });
   const data = await res.json();
   if(!res.ok){ authOut(data); return; }
+
   session = data;
   authOut(session);
 
-  // If user already completed onboarding, fetch and render profile
+  // NEW: persist identity
+  localStorage.setItem('userId', session.userId);
+  localStorage.setItem('email', session.email || '');
+
+  // If the server already says onboarding is complete -> go straight to tree
+  if (session.onboardingComplete) {
+    goToTree(session.userId);
+    return;
+  }
+
+  // Otherwise check if a profile exists (in case server flag is stale)
   await checkProfileAndRender();
 };
 
-// SAVE PROFILE (first login)
+// ===== SAVE PROFILE (first login) =====
 document.getElementById('btnSaveProfile').onclick = async () => {
   const firstName = document.getElementById('firstName').value.trim();
   const lastName  = document.getElementById('lastName').value.trim();
@@ -198,9 +233,11 @@ document.getElementById('btnSaveProfile').onclick = async () => {
   const u = await res2.json();
   session.onboardingComplete = u.onboardingComplete;
 
-  // Fetch profile we just created and render Done card
+  // Save cached profile for the Done card
   profile = await fetchProfile(session.userId);
-  updateUI();
+
+  // ——> NEW: redirect to tree once profile is saved
+  updateUI(); // shows Done briefly, then auto-redirects
 };
 </script>
 

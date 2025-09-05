@@ -1,0 +1,350 @@
+<!-- <!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>My Family Tree</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 24px; }
+    .row { display:flex; gap:12px; align-items:center; margin-bottom:8px; }
+    .lane { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+    .label { color:#666; font-size:12px; margin:6px 0; }
+    .bubble { padding:6px 10px; border:1px solid #ddd; border-radius:14px; }
+    .card { border:1px solid #eee; padding:12px; border-radius:8px; margin-bottom:12px; }
+  </style>
+</head>
+<body>
+  <h2>Basic Family Tree</h2>
+
+  <div class="card">
+    <div>Root (you)</div>
+    <div id="root" class="lane"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Parents (one level up)</div>
+    <div id="parents" class="lane"></div>
+    <div class="label" style="margin-top:8px;">Siblings (same level)</div>
+    <div id="siblings" class="lane"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input id="name" placeholder="Person name" />
+      <input id="age" type="number" placeholder="Age" />
+      <select id="gender">
+        <option value="">gender</option>
+        <option>male</option><option>female</option><option>other</option>
+      </select>
+      <select id="relation">
+        <option>mother</option><option>father</option>
+        <option>sister</option><option>brother</option>
+      </select>
+      <button id="add">Add Relation</button>
+    </div>
+    <small>Rule: Adding a sibling copies your parents to them. Adding a parent also assigns that parent to all your siblings.</small>
+  </div>
+
+  <script>
+    const API = 'http://localhost:3000';
+    const params = new URLSearchParams(location.search);
+    const userId = params.get('userId');
+    if (!userId) alert('Missing userId in URL. Redirect from login should include ?userId=...');
+
+    let root = null;
+
+    const bubble = (p) => `<span class="bubble">${p.firstName}${p.age ? ' ('+p.age+')' : ''}${p.gender ? ' • '+p.gender : ''}</span>`;
+
+    function render(tree) {
+      document.getElementById('root').innerHTML = bubble(tree.root);
+      document.getElementById('parents').innerHTML = tree.parents.map(bubble).join('');
+      document.getElementById('siblings').innerHTML = tree.siblings.map(bubble).join('');
+    }
+
+    async function bootstrap() {
+      // get or create the Person node for this user
+      const res = await fetch(`${API}/people/bootstrap?userId=${encodeURIComponent(userId)}`);
+      const data = await res.json();
+      root = data.root;
+
+      // load tree snapshot
+      const t = await fetch(`${API}/tree?rootId=${root._id}`);
+      render(await t.json());
+    }
+
+    document.getElementById('add').onclick = async () => {
+      if (!root) return;
+      const firstName = document.getElementById('name').value.trim();
+      if (!firstName) { alert('Enter a name'); return; }
+      const age = document.getElementById('age').value ? +document.getElementById('age').value : undefined;
+      const gender = document.getElementById('gender').value || undefined;
+      const relation = document.getElementById('relation').value;
+
+      const res = await fetch(`${API}/tree/add-relation`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          rootId: root._id,
+          relation,
+          person: { firstName, age, gender }
+        })
+      });
+      const tree = await res.json();
+      render(tree);
+
+      document.getElementById('name').value = '';
+      document.getElementById('age').value = '';
+      document.getElementById('gender').value = '';
+    };
+
+    bootstrap();
+  </script>
+</body>
+</html> -->
+
+<!-- <!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Basic Family Tree</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 20px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .row { display: flex; gap: 8px; margin-top: 8px; }
+    input, select, button { padding: 8px; }
+    .pill { display:inline-block; padding:6px 10px; border:1px solid #ccc; border-radius:20px; margin-right:8px; margin-bottom:8px; }
+    .title { font-weight: 700; margin-bottom: 8px; }
+    .muted { color: #666; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Basic Family Tree</h1>
+
+  <div class="card">
+    <div class="title">Root (you)</div>
+    <div id="rootBox" class="pill">Loading…</div>
+  </div>
+
+  <div class="card">
+    <div class="title">Parents (one level up)</div>
+    <div id="parentsBox"></div>
+  </div>
+
+  <div class="card">
+    <div class="title">Siblings (same level)</div>
+    <div id="siblingsBox"></div>
+  </div>
+
+  <div class="card">
+    <div class="title">Add a relation</div>
+    <div class="row">
+      <input id="name" placeholder="First name" />
+      <input id="age" placeholder="Age" type="number" min="0" />
+      <select id="gender">
+        <option value="">— gender —</option>
+        <option>male</option>
+        <option>female</option>
+        <option>other</option>
+      </select>
+      <select id="relation">
+        <option value="mother">mother</option>
+        <option value="father">father</option>
+        <option value="sister">sister</option>
+        <option value="brother">brother</option>
+      </select>
+      <button id="addBtn">Add Relation</button>
+    </div>
+    <p class="muted">
+      Rule: Adding a sibling copies your current parents to them. Adding a parent assigns that parent to all your siblings.
+    </p>
+    <div id="msg" class="muted"></div>
+  </div>
+
+  <script src="./tree.js"></script>
+</body>
+</html> -->
+
+
+
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>My Family Tree</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 24px; }
+      .row { margin: 12px 0; }
+      .pill { display: inline-block; padding: 6px 10px; margin: 4px; border: 1px solid #ccc; border-radius: 999px; }
+      input, select, button { padding: 8px; margin-right: 8px; }
+      .section { border: 1px solid #eee; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+      .title { font-weight: 700; margin-bottom: 6px; }
+      code { background: #f6f6f6; padding: 2px 6px; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <h2>Basic Family Tree</h2>
+
+    <div class="section">
+      <div class="title">Root (you)</div>
+      <div id="rootBox">—</div>
+    </div>
+
+    <div class="section">
+      <div class="title">Parents (one level up)</div>
+      <div id="parentsBox">—</div>
+    </div>
+
+    <div class="section">
+      <div class="title">Siblings (same level)</div>
+      <div id="siblingsBox">—</div>
+    </div>
+
+    <div class="section">
+      <div class="title">Add a relation</div>
+      <div class="row">
+        <input id="name" placeholder="name" />
+        <input id="age" type="number" min="0" placeholder="age" style="width: 80px" />
+        <select id="gender">
+          <option value="male">male</option>
+          <option value="female">female</option>
+          <option value="other">other</option>
+        </select>
+        <select id="relation">
+          <option value="father">father</option>
+          <option value="mother">mother</option>
+          <option value="brother">brother</option>
+          <option value="sister">sister</option>
+        </select>
+        <button id="addBtn">Add Relation</button>
+      </div>
+      <div class="row">
+        <small>
+          Rule: Adding a sibling copies your current parents to them. Adding a parent assigns that parent to all your siblings.
+        </small>
+      </div>
+      <div id="status" style="color:#b00;"></div>
+    </div>
+
+    <script>
+      const API = 'http://localhost:3000'; // your Nest API
+
+      // 1) get userId from query or localStorage
+      const url = new URL(window.location.href);
+      const userId = url.searchParams.get('userId') || localStorage.getItem('userId');
+
+      if (!userId) {
+        alert('Missing userId. Please login again.');
+        window.location.href = 'index.html';
+      }
+
+      let rootId = null;
+
+      // UI refs
+      const rootBox = document.getElementById('rootBox');
+      const parentsBox = document.getElementById('parentsBox');
+      const siblingsBox = document.getElementById('siblingsBox');
+      const nameInput = document.getElementById('name');
+      const ageInput = document.getElementById('age');
+      const genderSel = document.getElementById('gender');
+      const relationSel = document.getElementById('relation');
+      const statusEl = document.getElementById('status');
+      const addBtn = document.getElementById('addBtn');
+
+      function pill(text) {
+        const span = document.createElement('span');
+        span.className = 'pill';
+        span.textContent = text;
+        return span;
+      }
+
+      async function bootstrap() {
+        const res = await fetch(`${API}/people/bootstrap?userId=${encodeURIComponent(userId)}`);
+        if (!res.ok) {
+          const t = await res.text();
+          throw new Error(`bootstrap failed (${res.status}): ${t}`);
+        }
+        const data = await res.json();
+        rootId = data.root._id;
+        // show root info
+        rootBox.innerHTML = '';
+        rootBox.appendChild(pill(`${data.root.firstName || 'You'}${data.root.age ? ' · ' + data.root.age : ''}${data.root.gender ? ' · ' + data.root.gender : ''}`));
+      }
+
+      async function loadTree() {
+        parentsBox.innerHTML = '—';
+        siblingsBox.innerHTML = '—';
+        const res = await fetch(`${API}/tree?rootId=${encodeURIComponent(rootId)}`);
+        if (!res.ok) {
+          parentsBox.textContent = 'Failed to load parents';
+          siblingsBox.textContent = 'Failed to load siblings';
+          return;
+        }
+        const data = await res.json(); // expect { parents: [...], siblings: [...] }
+        parentsBox.innerHTML = '';
+        siblingsBox.innerHTML = '';
+
+        if (data.parents?.length) {
+          for (const p of data.parents) {
+            parentsBox.appendChild(pill(`${p.firstName}${p.age ? ' · ' + p.age : ''}${p.gender ? ' · ' + p.gender : ''}`));
+          }
+        } else {
+          parentsBox.textContent = '—';
+        }
+
+        if (data.siblings?.length) {
+          for (const s of data.siblings) {
+            siblingsBox.appendChild(pill(`${s.firstName}${s.age ? ' · ' + s.age : ''}${s.gender ? ' · ' + s.gender : ''}`));
+          }
+        } else {
+          siblingsBox.textContent = '—';
+        }
+      }
+
+      async function addRelation() {
+        statusEl.textContent = '';
+        const firstName = nameInput.value.trim();
+        const age = ageInput.value ? Number(ageInput.value) : undefined;
+        const gender = genderSel.value;
+        const rel = relationSel.value;
+
+        if (!firstName) {
+          statusEl.textContent = 'Name is required';
+          return;
+        }
+
+        const payload = {
+          rootId,
+          relation: rel,                   // 'father' | 'mother' | 'brother' | 'sister'
+          person: { firstName, age, gender }
+        };
+
+        const res = await fetch(`${API}/tree/add-relation`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          statusEl.textContent = `Failed: ${await res.text()}`;
+          return;
+        }
+
+        // refresh
+        nameInput.value = '';
+        ageInput.value = '';
+        await loadTree();
+      }
+
+      addBtn.addEventListener('click', addRelation);
+
+      (async function main() {
+        try {
+          await bootstrap();  // ensures rootId for THIS user
+          await loadTree();
+        } catch (e) {
+          alert(e.message);
+        }
+      })();
+    </script>
+  </body>
+</html>
+
